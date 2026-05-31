@@ -1,0 +1,199 @@
+// FishFleet Database Schema
+// Информационная система рыболовной фирмы
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  crew
+  captain
+  admin
+}
+
+enum VesselStatus {
+  in_port
+  at_sea
+  maintenance
+}
+
+enum TripStatus {
+  active
+  completed
+  cancelled
+}
+
+enum FishQuality {
+  excellent
+  good
+  poor
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
+  phone        String?   @unique
+  passwordHash String    @map("password_hash")
+  fullName     String    @map("full_name")
+  role         UserRole  @default(crew)
+  isBlocked    Boolean   @default(false) @map("is_blocked")
+  avatarUrl    String?   @map("avatar_url")
+  address      String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  crewMember    CrewMember?
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique @map("token_hash")
+  userId    Int      @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+}
+
+model CrewMember {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @unique @map("user_id")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fullName  String   @map("full_name")
+  address   String?
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tripAssignments TripCrew[]
+
+  @@map("crew_members")
+}
+
+model Position {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  tripAssignments TripCrew[]
+
+  @@map("positions")
+}
+
+model Vessel {
+  id                Int          @id @default(autoincrement())
+  name              String       @unique
+  type              String
+  registrationNo    String?      @map("registration_no")
+  displacementTons  Int          @map("displacement_tons")
+  builtYear         Int          @map("built_year")
+  lengthMeters      Int?         @map("length_meters")
+  homePort          String?      @map("home_port")
+  engineModel       String?      @map("engine_model")
+  enginePower       Int?         @map("engine_power")
+  crewCapacity      Int?         @map("crew_capacity")
+  photoUrl          String?      @map("photo_url")
+  status            VesselStatus @default(in_port)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  trips Trip[]
+
+  @@map("vessels")
+}
+
+model Trip {
+  id            Int        @id @default(autoincrement())
+  code          String     @unique
+  vesselId      Int        @map("vessel_id")
+  vessel        Vessel     @relation(fields: [vesselId], references: [id], onDelete: Restrict)
+  captainId     Int?       @map("captain_id")
+  departureDate DateTime   @map("departure_date")
+  returnDate    DateTime?  @map("return_date")
+  plannedReturn DateTime?  @map("planned_return")
+  status        TripStatus @default(active)
+  notes         String?
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  crew       TripCrew[]
+  bankVisits BankVisit[]
+  catches    Catch[]
+
+  @@map("trips")
+}
+
+model TripCrew {
+  tripId       Int        @map("trip_id")
+  trip         Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  crewMemberId Int        @map("crew_member_id")
+  crewMember   CrewMember @relation(fields: [crewMemberId], references: [id], onDelete: Restrict)
+  positionId   Int        @map("position_id")
+  position     Position   @relation(fields: [positionId], references: [id], onDelete: Restrict)
+
+  @@id([tripId, crewMemberId])
+  @@map("trip_crew")
+}
+
+model FishingBank {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  sea         String?
+  latitude    Float?
+  longitude   Float?
+  depth       Int?
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  visits  BankVisit[]
+  catches Catch[]
+
+  @@map("fishing_banks")
+}
+
+model BankVisit {
+  id            Int          @id @default(autoincrement())
+  tripId        Int          @map("trip_id")
+  trip          Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  bankId        Int          @map("bank_id")
+  bank          FishingBank  @relation(fields: [bankId], references: [id], onDelete: Restrict)
+  arrivalDate   DateTime     @map("arrival_date")
+  departureDate DateTime?    @map("departure_date")
+  fishQuality   FishQuality  @map("fish_quality")
+  notes         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@map("bank_visits")
+}
+
+model FishSpecies {
+  id          Int    @id @default(autoincrement())
+  name        String @unique
+  latinName   String? @map("latin_name")
+  description String?
+  catches     Catch[]
+
+  @@map("fish_species")
+}
+
+model Catch {
+  id          Int          @id @default(autoincrement())
+  tripId      Int          @map("trip_id")
+  trip        Trip         @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  bankId      Int?         @map("bank_id")
+  bank        FishingBank? @relation(fields: [bankId], references: [id], onDelete: SetNull)
+  speciesId   Int          @map("species_id")
+  species     FishSpecies  @relation(fields: [speciesId], references: [id], onDelete: Restrict)
+  weightKg    Decimal      @map("weight_kg") @db.Decimal(10, 2)
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@map("catches")
+}

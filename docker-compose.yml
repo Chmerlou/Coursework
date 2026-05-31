@@ -1,0 +1,62 @@
+name: fishfleet
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fishfleet-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fishfleet
+      POSTGRES_PASSWORD: fishfleet
+      POSTGRES_DB: fishfleet
+    ports:
+      - "5432:5432"
+    volumes:
+      - fishfleet-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fishfleet -d fishfleet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fishfleet-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://fishfleet:fishfleet@db:5432/fishfleet?schema=public
+      JWT_ACCESS_SECRET: change-me-access-secret-in-production
+      JWT_REFRESH_SECRET: change-me-refresh-secret-in-production
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 30d
+      PORT: 4000
+      CORS_ORIGIN: "http://localhost:5173,http://localhost"
+      AUTO_SEED: "true"
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fishfleet-ui
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  fishfleet-db-data:
